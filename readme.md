@@ -1,0 +1,49 @@
+This repository reproduces **arXiv:1201.5227v1**.
+
+## Python Environment Setup
+
+### Prerequisites
+- Make sure **Python 3.11.7** (or a compatible Python 3.11.x version) is already installed on your system. You can check your version with:
+macOS:
+  ```bash
+  python3 --version
+  ```
+
+  Windows:
+  ```powershell
+  python --version
+  ```
+
+### 1. Create and Activate a Virtual Environment
+
+**macOS / Linux:**
+```bash
+python3 -m venv python_code/.venv
+source python_code/.venv/bin/activate
+```
+
+**Windows (PowerShell):**
+```powershell
+python -m venv python_code\.venv
+.\python_code\.venv\Scripts\Activate.ps1
+```
+
+Once activated, your terminal prompt usually shows `(.venv)`.
+
+### 2. Install Dependencies
+
+With the virtual environment activated, run:
+```bash
+python3 -m pip install --upgrade pip
+python3 -m pip install -r python_code/requirements.txt
+```
+*(Or use `python -m pip install ...` on Windows if `python3` is not found.)*
+
+### 3. Verify Installed Packages
+
+You can check installed package versions using `pip show` or a quick Python check:
+
+```bash
+python3 -m pip show scikit-image
+python3 -c "import cv2, numpy, skimage; print('cv2:', cv2.__version__, 'numpy:', numpy.__version__, 'skimage:', skimage.__version__)"
+```
