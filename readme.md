@@ -47,3 +47,10 @@ You can check installed package versions using `pip show` or a quick Python chec
 python3 -m pip show scikit-image
 python3 -c "import cv2, numpy, skimage; print('cv2:', cv2.__version__, 'numpy:', numpy.__version__, 'skimage:', skimage.__version__)"
 ```
+
+### Introduction of Files
+
+"requirements.txt tracks the packages and versions used across the codebase—please add yours when submitting new code.
+
+"scikit-test.py" demonstrates image binarization using scikit-image (skimage), which includes several widely used global and local thresholding methods.
+> I think we can use this as a sanity check for our code.
