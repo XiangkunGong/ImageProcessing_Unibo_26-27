@@ -1,0 +1,65 @@
+import cv2
+import numpy as np
+
+def full_binarization_pipeline(
+    image_path: str,
+    denoise_method: str = "median",  # "median", "gaussian", or "none"
+    denoise_ksize: int = 3,          # Odd kernel size (e.g., 3 or 5)
+    w: int = 15,                     # Local thresholding window size (odd)
+    k: float = 0.06,                 # Singh bias parameter in [0, 1]
+    morph_ksize: int = 2             # Kernel size for morphological cleanup (0 to disable)
+) -> np.ndarray:
+    """
+    Runs the full image binarization pipeline:
+    1. Pre-processing (Denoising)
+    2. Local Adaptive Thresholding (Singh et al., 2011)
+    3. Post-processing (Morphological Opening & Closing)
+    """
+    # 1. Load as grayscale
+    img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        raise FileNotFoundError(f"Could not load image at {image_path}")
+
+    # 2. Pre-processing: Spatial Filtering
+    if denoise_method == "median":
+        filtered = cv2.medianBlur(img, denoise_ksize)
+    elif denoise_method == "gaussian":
+        filtered = cv2.GaussianBlur(img, (denoise_ksize, denoise_ksize), 0)
+    else:
+        filtered = img
+
+    # 3. Local Adaptive Thresholding (Singh et al., 2011)
+    if w % 2 == 0:
+        w += 1
+    I = filtered.astype(np.float64) / 255.0
+    pad = w // 2
+    I_padded = np.pad(I, pad_width=pad, mode="reflect")
+    g = cv2.integral(I_padded)
+
+    h, width = I.shape
+    s = (g[w : w + h, w : w + width]
+         + g[0 : h, 0 : width]
+         - g[0 : h, w : w + width]
+         - g[w : w + h, 0 : width])
+
+    m = s / (w * w)
+    d = I - m
+    T = m * (1.0 + k * ((d / (1.0 - d + 1e-8)) - 1.0))
+
+    # 0 = foreground (black), 255 = background (white)
+    binary = np.where(I <= T, 0, 255).astype(np.uint8)
+
+    # 4. Post-processing: Morphological Cleanup
+    # Invert so foreground is white (255) for standard OpenCV morphology
+    if morph_ksize > 0:
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (morph_ksize, morph_ksize))
+        inv = 255 - binary
+        inv = cv2.morphologyEx(inv, cv2.MORPH_OPEN, kernel)   # Remove isolated noise specks
+        inv = cv2.morphologyEx(inv, cv2.MORPH_CLOSE, kernel)  # Fill pinholes / reconnect strokes
+        binary = 255 - inv
+
+    return binary
+
+# Example usage:
+# output = full_binarization_pipeline("input.jpg", denoise_method="median", w=15, k=0.06, morph_ksize=2)
+# cv2.imwrite("final_output.png", output)
