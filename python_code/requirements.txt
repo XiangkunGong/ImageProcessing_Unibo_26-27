@@ -1,3 +1,4 @@
 opencv-python==5.1.0.95
 numpy==2.4.6
 scikit-image==0.26.0
+# Python >= 3.10 required
