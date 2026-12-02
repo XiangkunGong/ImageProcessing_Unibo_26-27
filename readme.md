@@ -50,7 +50,7 @@ python3 -c "import cv2, numpy, skimage; print('cv2:', cv2.__version__, 'numpy:',
 
 ### Introduction of Files
 
-- `requirements.txt`: Lists the packages and version numbers used in the code files. Please add your packages and versions here when adding new code.
+- `python_code/requirements.txt`: Lists the packages and version numbers used in the code files. Please add your packages and versions here when adding new code.
 
 - `python_code/scikit-test.py`: A sample script using `scikit-image` (`skimage`) that showcases popular image binarization techniques. We can use it as a baseline check for our code.
 > I think we can use this as a sanity check for our code.
