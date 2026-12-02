@@ -48,6 +48,12 @@ python3 -m pip show scikit-image
 python3 -c "import cv2, numpy, skimage; print('cv2:', cv2.__version__, 'numpy:', numpy.__version__, 'skimage:', skimage.__version__)"
 ```
 
+Versions shown in the output:
+
+```bash
+cv2: 5.1.0 numpy: 2.4.6 skimage: 0.26.0
+```
+
 ### Introduction of Files
 
 - `python_code/requirements.txt`: Lists the packages and version numbers used in the code files. Please add your packages and versions here when adding new code.
