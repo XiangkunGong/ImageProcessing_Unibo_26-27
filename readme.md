@@ -50,7 +50,9 @@ python3 -c "import cv2, numpy, skimage; print('cv2:', cv2.__version__, 'numpy:',
 
 ### Introduction of Files
 
-"requirements.txt tracks the packages and versions used across the codebase—please add yours when submitting new code.
+- `requirements.txt`: Lists the packages and version numbers used in the code files. Please add your packages and versions here when adding new code.
 
-"scikit-test.py" demonstrates image binarization using scikit-image (skimage), which includes several widely used global and local thresholding methods.
+- `python_code/scikit-test.py`: A sample script using `scikit-image` (`skimage`) that showcases popular image binarization techniques. We can use it as a baseline check for our code.
 > I think we can use this as a sanity check for our code.
+
+- `python_code/Untested_Code`: A folder containing basic binarization implementations that have not yet been tested.
