@@ -42,7 +42,7 @@ def full_binarization_pipeline(
          - g[0 : h, w : w + width]
          - g[w : w + h, 0 : width])
 
-    m = s / (w * w)
+    m = s / (w * w) # for the median
     d = I - m
     T = m * (1.0 + k * ((d / (1.0 - d + 1e-8)) - 1.0))
 
