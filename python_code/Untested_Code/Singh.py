@@ -4,11 +4,20 @@ import numpy as np
 
 
 def _estimate_window_size(shape: tuple[int, int]) -> int:
-    """Estimate an odd window size w proportional to the image resolution."""
+    """
+    Estimate an appropriate odd window size `w` proportional to the image resolution.
+    A larger image needs a larger sliding window to capture local context effectively.
+    """
     h, w_img = shape
     min_dim = min(h, w_img)
+
+    # Scale window size relative to the smallest image dimension (~1/26th)
     w = int(min_dim // 26)
+
+    # Clamp the window size between 5x5 (minimum meaningful neighborhood) and 51x51 (avoids over-smoothing)
     w = max(5, min(51, w))
+
+    # Ensure the window size is odd so that every pixel has a symmetric center
     if w % 2 == 0:
         w += 1
     return w
@@ -16,27 +25,34 @@ def _estimate_window_size(shape: tuple[int, int]) -> int:
 
 def _window_sums_from_integral(integral: np.ndarray, w: int) -> tuple[np.ndarray, np.ndarray]:
     """
-    Compute the local sum and effective area of each w x w window
-    (handling border clamping) in a fully vectorized manner.
+    Compute the local sum and effective pixel area of each `w x w` window
+    in O(1) per pixel using an Integral Image (Summed-Area Table),
+    while clamping window boundaries at the image edges.
     """
+    # cv2.integral adds a 1-pixel zero-padded top row and left column, so subtract 1 to get image dimensions
     h, w_img = integral.shape[0] - 1, integral.shape[1] - 1
     half_w = w // 2
 
+    # Create column (h x 1) and row (1 x w_img) coordinate grids for vectorized broadcasting
     y = np.arange(h)[:, None]
     x = np.arange(w_img)[None, :]
 
+    # Compute top-left (y1, x1) and bottom-right (y2, x2) corners of each window, clamped to image borders
     y1 = np.maximum(0, y - half_w)
     y2 = np.minimum(h - 1, y + half_w)
     x1 = np.maximum(0, x - half_w)
     x2 = np.minimum(w_img - 1, x + half_w)
 
-    # cv2.integral adds a zero-padded top row and left column
+    # Query the 4 corners of the integral image to obtain the sum of all pixels inside [y1:y2, x1:x2]
+    # Note: +1 offset accounts for the extra zero-padded row/column in `integral`
     sums = (
         integral[y2 + 1, x2 + 1]
         - integral[y2 + 1, x1]
         - integral[y1, x2 + 1]
         + integral[y1, x1]
     )
+
+    # Calculate the exact number of pixels inside each clamped window (smaller near image borders)
     areas = (y2 - y1 + 1) * (x2 - x1 + 1)
     return sums, areas
 
@@ -48,7 +64,8 @@ def singh_binarization(
     interactive: bool = True,
 ) -> tuple[np.ndarray, dict]:
     """
-    Apply local adaptive thresholding using local mean deviation and a single integral image.
+    Apply Singh et al.'s local adaptive thresholding using local mean deviation
+    and a single integral image (avoiding expensive squared-intensity integrals and square roots).
 
     Parameters:
         img_gray    : 2D grayscale image array (uint8)
@@ -56,57 +73,72 @@ def singh_binarization(
         k           : bias parameter in [0, 1] (estimated automatically if None)
         interactive : if True, displays estimated values in the terminal allowing overrides
     """
-    # Normalize pixel intensities to the [0, 1] range
+    # Normalize pixel intensities to the [0.0, 1.0] floating-point range as required by Singh's formula
     I = img_gray.astype(np.float64) / 255.0
 
-    # 1. Automatic window size estimation
+    # 1. Automatic window size estimation (or enforce an odd size if a custom `w` was passed)
     w_auto = _estimate_window_size(I.shape) if w is None else (w if w % 2 == 1 else w + 1)
 
-    # 2. Build the single Integral Sum Image
+    # 2. Build a single Integral Image (cumulative sum of normalized intensities I(x, y))
+    #    Unlike Niblack/Sauvola, Singh's method does not require a second squared-intensity integral
     integral = cv2.integral(I)
 
-    # 3. Automatic estimation of k based on local mean deviation
+    # 3. Automatic estimation of the bias parameter `k` based on average local mean deviation
     if k is None:
+        # Compute local sums and effective window areas for the auto-estimated window size
         sums_auto, areas_auto = _window_sums_from_integral(integral, w_auto)
         m_auto = sums_auto / areas_auto
+
+        # Measure average absolute deviation |I(x, y) - m(x, y)| across the image as a fast contrast proxy
         mean_abs_delta = float(np.mean(np.abs(I - m_auto)))
+
+        # Scale `k` proportionally to mean local deviation and clamp within [0.05, 0.50]
         k_auto = round(float(np.clip(1.5 * mean_abs_delta, 0.05, 0.50)), 3)
     else:
         k_auto = k
 
-    # 4. Optional interactive adjustment of the estimated parameters
+    # 4. Optional interactive adjustment of the estimated parameters via terminal prompts
     if interactive:
         print(f"\nEstimated optimal values -> w = {w_auto}, k = {k_auto}")
         in_w = input(f"Enter a new value for w (or press Enter to keep {w_auto}): ").strip()
         in_k = input(f"Enter a new value for k (or press Enter to keep {k_auto}): ").strip()
 
+        # Parse user input for `w`, enforcing a minimum size of 3 and ensuring it remains odd
         w_used = int(in_w) if in_w else w_auto
         if w_used < 3:
             w_used = 3
         if w_used % 2 == 0:
             w_used += 1
 
+        # Parse user input for `k`, falling back to `k_auto` if left blank
         k_used = float(in_k) if in_k else k_auto
     else:
         w_used, k_used = w_auto, k_auto
 
-    # 5. Start the timer for the binarization step using the selected parameters
+    # 5. Start high-resolution timer to benchmark the core Singh thresholding computation
     t0 = time.perf_counter()
 
+    # Compute local neighborhood mean m(x, y) for the selected window size `w_used`
     sums, areas = _window_sums_from_integral(integral, w_used)
     m = sums / areas
-    delta = I - m  # Local mean deviation
 
-    # Compute local threshold with zero-division safeguard
+    # Compute local mean deviation delta(x, y) = I(x, y) - m(x, y)
+    # Negative delta indicates a pixel darker than its local neighborhood (potential foreground)
+    delta = I - m
+
+    # Compute Singh's adaptive threshold: T(x, y) = m(x, y) * [1 + k * ((delta / (1 - delta)) - 1)]
+    # Safeguard against division by zero when delta approaches 1.0 (e.g., pure white pixel on black background)
     denom = np.where(delta >= 0.9999, 1.0, 1.0 - delta)
     factor = np.where(delta >= 0.9999, 0.0, (delta / denom) - 1.0)
     T = m * (1.0 + k_used * factor)
 
-    # Binarize (0 = black/foreground, 255 = white/background)
+    # Classify pixels: darker or equal to local threshold -> 0 (black/foreground), brighter -> 255 (white/background)
     binary = np.where(I <= T, 0, 255).astype(np.uint8)
 
+    # Measure total execution time in milliseconds
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
+    # Package parameters and timing metrics into a summary dictionary
     info = {
         "w_auto": w_auto,
         "k_auto": k_auto,
@@ -119,17 +151,18 @@ def singh_binarization(
 
 
 if __name__ == "__main__":
-    # Path to the input image
+    # Load the input image directly in single-channel grayscale mode
     image_path = "test_image.png"
     img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
 
+    # Abort early with a clear error message if the image path is invalid or unreadable
     if img is None:
         raise FileNotFoundError(f"Unable to load image: {image_path}")
 
-    # Run binarization (set interactive=False to skip terminal prompts)
+    # Run Singh binarization (set interactive=False to run non-interactively with auto parameters)
     result, stats = singh_binarization(img, interactive=True)
 
-    # Save output and print execution summary
+    # Save the resulting binary image to disk and print a formatted execution summary
     output_path = "singh_binarized.png"
     cv2.imwrite(output_path, result)
 
